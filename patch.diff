@@ -1,0 +1,159 @@
+--- app.py
++++ app_fixed.py
+@@ -15,7 +15,6 @@
+     g, make_response, abort,
+ )
+ from werkzeug.security import generate_password_hash, check_password_hash
+-
+ logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+ log = logging.getLogger("stats_tracker")
+ 
+@@ -25,7 +24,6 @@
+ 
+ app = Flask(__name__)
+ app.secret_key = "dev-secret-key-change-me"
+-
+ 
+ def get_db():
+     if "db" not in g:
+@@ -103,7 +101,6 @@
+     return wrapped
+ 
+ 
+-# тут собираются данные для сайта (статистика игрока)
+ FACEIT_API_URL = "https://open.faceit.com/data/v4/players"
+ _FACEIT_PROFILE_URL = "https://www.faceit.com/en/players/{nickname}"
+ _NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL)
+@@ -115,7 +112,7 @@
+     "Accept-Language": "en-US,en;q=0.9",
+ }
+ 
+-#это просто генерация данных, если не получилось взять статистику с настоящего сайта
++
+ def _mock_faceit_stats(nickname: str) -> dict:
+     h = int(hashlib.sha256(nickname.encode()).hexdigest(), 16)
+     return {"elo": 800 + (h % 1800), "level": 1 + (h % 10), "source": "mock"}
+@@ -166,8 +163,8 @@
+ 
+ 
+ def _fetch_faceit_via_api(nickname: str):
+-    if not FACEIT_API_KEY:
+-        log.info("official API: ключ не задан")
++    if not FACEIT_API_KEY or FACEIT_API_KEY == (""):
++        log.info("official API: ключ не задан (отредактируйте FACEIT_API_KEY в начале файла)")
+         return None
+     try:
+         resp = requests.get(
+@@ -219,7 +216,6 @@
+     }
+ 
+ 
+-# Вход с помощью аккаунта Steam
+ STEAM_OPENID_URL = "https://steamcommunity.com/openid/login"
+ STEAM_ID_RE = re.compile(r"^https://steamcommunity\.com/openid/id/(\d+)$")
+ 
+@@ -254,7 +250,6 @@
+     if "is_valid:true" not in resp.text:
+         return None
+     return match.group(1)
+-
+ 
+ 
+ PAGE_HEAD = """<!DOCTYPE html>
+@@ -402,7 +397,6 @@
+ </div>
+ """
+ 
+-# уязвимость 3: stored XSS. |safe отключает экранирование Jinja2, поэтому поле note на лидерборде выводится как HTML — туда можно вставить <script>.
+ LEADERBOARD_CONTENT = """
+ <h1>Лидерборд</h1>
+ <p class="muted">Все отслеживаемые игроки, по ELO.</p>
+@@ -420,7 +414,7 @@
+       <td>{{ r['nickname'] }}</td>
+       <td class="elo">{{ r['faceit_elo'] }}</td>
+       <td>{{ r['cs_rating'] }}</td>
+-      <td>{{ r['note']|safe }}</td>
++      <td>{{ r['note'] }}</td>
+     </tr>
+     {% else %}
+     <tr><td colspan="4" class="muted">Пусто.</td></tr>
+@@ -433,7 +427,6 @@
+ def render_page(content_template, **ctx):
+     ctx.setdefault("user", current_user())
+     return render_template_string(PAGE_HEAD + content_template + PAGE_FOOT, **ctx)
+-
+ 
+ 
+ @app.route("/")
+@@ -475,8 +468,7 @@
+         )
+         db.commit()
+         resp = make_response(redirect(url_for("dashboard")))
+-        # нет https для cookie чтобы реализовать уязвимость
+-        resp.set_cookie("auth_token", token)
++        resp.set_cookie("auth_token", token, httponly=True, samesite="Lax")
+         return resp
+     return render_page(LOGIN_CONTENT)
+ 
+@@ -554,42 +546,48 @@
+     )
+     db.commit()
+     resp = make_response(redirect(url_for("dashboard")))
+-    resp.set_cookie("auth_token", token)
++    resp.set_cookie("auth_token", token, httponly=True, samesite="Lax")
+     return resp
+ 
+-
+-# уязвимость 2: IDOR. Владелец записи не проверяется, поэтому любой может открыть и отредактировать чужой профиль, зная id.
+ @app.route("/player/<int:player_id>")
++@login_required
+ def player_detail(player_id):
+-    db = get_db()
+-    player = db.execute("SELECT * FROM tracked_players WHERE id = ?", (player_id,)).fetchone()
++    user = current_user()
++    db = get_db()
++    player = db.execute(
++        "SELECT * FROM tracked_players WHERE id = ? AND owner_id = ?",
++        (player_id, user["id"]),
++    ).fetchone()
+     if player is None:
+         abort(404)
+-    return render_page(PLAYER_CONTENT, player=player, user=current_user())
++    return render_page(PLAYER_CONTENT, player=player, user=user)
+ 
+ 
+ @app.route("/player/<int:player_id>/note", methods=["POST"])
++@login_required
+ def update_note(player_id):
++    user = current_user()
+     note = request.form["note"]
+     db = get_db()
+-    db.execute("UPDATE tracked_players SET note = ? WHERE id = ?", (note, player_id))
++    result = db.execute(
++        "UPDATE tracked_players SET note = ? WHERE id = ? AND owner_id = ?",
++        (note, player_id, user["id"]),
++    )
+     db.commit()
++    if result.rowcount == 0:
++        abort(404)
+     return redirect(url_for("player_detail", player_id=player_id))
+ 
+ 
+-#  уязвимость 1: SQL-инъекция. q вставляется в текст запроса через f-string, поэтому в ?q= можно передать произвольный SQL, вплоть до UNION.
+ @app.route("/leaderboard")
+ def leaderboard():
+     q = request.args.get("q", "")
+     db = get_db()
+-    query = (
++    rows = db.execute(
+         "SELECT nickname, faceit_elo, cs_rating, note FROM tracked_players "
+-        f"WHERE nickname LIKE '%{q}%' ORDER BY faceit_elo DESC LIMIT 50"
+-    )
+-    try:
+-        rows = db.execute(query).fetchall()
+-    except sqlite3.OperationalError:
+-        rows = []
++        "WHERE nickname LIKE ? ORDER BY faceit_elo DESC LIMIT 50",
++        (f"%{q}%",),
++    ).fetchall()
+     return render_page(LEADERBOARD_CONTENT, rows=rows, q=q, user=current_user())
