@@ -127,3 +127,28 @@ Stored XSS -> угон сессии
 вывод. Дополнительно на `auth_token` выставлены `httponly=True` и
 `samesite="Lax"`: если где-то ещё найдётся XSS, прочитать cookie через
 `document.cookie` не получится.
+
+Скриншоты работы программы
+Функционал
+<img width="1099" height="1048" alt="405" src="https://github.com/user-attachments/assets/33dc2f67-7f47-4569-a5aa-0bc0b2cb9f0d" />
+<img width="791" height="537" alt="409" src="https://github.com/user-attachments/assets/11a2f45a-dccd-4f80-99a7-9613817e9362" />
+<img width="2560" height="1380" alt="408" src="https://github.com/user-attachments/assets/4a39e3a2-af84-4f65-941f-59e8ba63e18b" />
+<img width="1399" height="739" alt="407" src="https://github.com/user-attachments/assets/8fc9ec72-eb10-4682-b487-103e18fee84d" />
+<img width="2560" height="1380" alt="406" src="https://github.com/user-attachments/assets/a6abb7bd-b54e-4510-a08b-a70a4137b7e3" />
+
+Пример работы без патчей
+
+Скрипт 1
+<img width="2415" height="823" alt="413" src="https://github.com/user-attachments/assets/fa84d81f-cc45-4893-8468-501d8e725922" />
+Скрипт 2
+<img width="2422" height="739" alt="414" src="https://github.com/user-attachments/assets/08cb4163-7dcc-46bb-905a-cf81fc989b23" />
+Скрипт 3
+<img width="2425" height="754" alt="415" src="https://github.com/user-attachments/assets/5bb4cb73-6cde-4df8-933f-566d238e9b4d" />
+
+Пример работы после патчей
+Скрипт 1
+<img width="2470" height="823" alt="416" src="https://github.com/user-attachments/assets/e2fb2e57-a9a5-4751-b28a-eb38b5dabada" />
+Скрипт 2
+<img width="2511" height="854" alt="417" src="https://github.com/user-attachments/assets/644396c1-d91e-4df7-8dc0-b693e9f9f0fb" />
+Скрипт 3
+<img width="2496" height="847" alt="418" src="https://github.com/user-attachments/assets/9439deb6-a7a4-4bb2-9f0e-eae8f7b9f75e" />
